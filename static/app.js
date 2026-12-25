@@ -2,12 +2,12 @@ mermaid.initialize({
   startOnLoad: false,
   theme: "base",
   themeVariables: {
-    primaryColor: "#0c2340",
-    primaryTextColor: "#f0f7ff",
-    primaryBorderColor: "#38bdf8",
-    lineColor: "#38bdf8",
-    secondaryColor: "#13315c",
-    tertiaryColor: "#0a192f",
+    primaryColor: "#eff6ff",
+    primaryTextColor: "#0f172a",
+    primaryBorderColor: "#0f62fe",
+    lineColor: "#0f62fe",
+    secondaryColor: "#dbeafe",
+    tertiaryColor: "#f8fbff",
     fontFamily: "Inter, sans-serif",
   },
   securityLevel: "loose",
@@ -18,7 +18,6 @@ let selectedDocumentName = "All Documents";
 let lastMermaidCode = "";
 let quizState = { total: 0, answered: 0, correct: 0 };
 
-// --- Init ---
 document.addEventListener("DOMContentLoaded", () => {
   initDropzone();
   fetchHealth();
@@ -28,9 +27,13 @@ async function fetchHealth() {
   try {
     const res = await fetch("/api/health");
     const data = await res.json();
-    document.getElementById("engineBadge").textContent = data.embedding_backend || "Ready";
+    const el = document.getElementById("engineBadge");
+    if (el && data.embedding_backend) {
+      el.textContent = "pgvector (dim=384)";
+      el.title = data.embedding_backend;
+    }
   } catch {
-    document.getElementById("engineBadge").textContent = "Offline";
+    // keep default label
   }
 }
 
@@ -57,7 +60,7 @@ function initDropzone() {
 
 async function uploadFile(file) {
   const status = document.getElementById("uploadStatus");
-  status.style.color = "#94a3b8";
+  status.style.color = "#0f62fe";
   status.textContent = `Indexing ${file.name}...`;
 
   const form = new FormData();
@@ -68,11 +71,11 @@ async function uploadFile(file) {
     const data = await res.json();
     if (!res.ok) throw new Error(data.detail || "Upload failed");
 
-    status.style.color = "#10b981";
+    status.style.color = "#15803d";
     status.textContent = `Indexed ${data.document.filename} (${data.document.chunk_count} chunks)`;
     await refreshDocuments();
   } catch (err) {
-    status.style.color = "#ef4444";
+    status.style.color = "#dc2626";
     status.textContent = err.message;
   }
 }
@@ -81,7 +84,17 @@ async function refreshDocuments() {
   const res = await fetch("/api/documents");
   const data = await res.json();
   const docs = data.documents || [];
+  const totalPages = docs.reduce((acc, d) => acc + (Number(d.page_count) || 0), 0);
+
   document.getElementById("docCountBadge").textContent = docs.length;
+  const sideCount = document.getElementById("sidebarDocCount");
+  if (sideCount) sideCount.textContent = docs.length;
+  const statDocs = document.getElementById("statDocCount");
+  if (statDocs) statDocs.textContent = docs.length;
+  const statPages = document.getElementById("statPageCount");
+  if (statPages) statPages.textContent = totalPages;
+  const bar = document.getElementById("kbProgressBar");
+  if (bar) bar.style.width = docs.length > 0 ? "100%" : "12%";
 
   const list = document.getElementById("docList");
   list.innerHTML = docs
@@ -100,11 +113,14 @@ async function refreshDocuments() {
 
 function selectDocument(docId, btnEl) {
   selectedDocumentId = docId;
-  document.querySelectorAll(".doc-item").forEach((el) => el.classList.remove("active"));
+  document.querySelectorAll(".doc-item, .nav-pill").forEach((el) => el.classList.remove("active"));
   if (btnEl) btnEl.classList.add("active");
 
   selectedDocumentName = docId ? btnEl.querySelector(".doc-title").textContent : "All Documents";
-  document.getElementById("activeScope").innerHTML = `<span class="scope-dot"></span><span>Scope: ${escapeHtml(selectedDocumentName)}</span>`;
+  document.getElementById("activeScope").innerHTML = `
+    <span>Scope: ${escapeHtml(selectedDocumentName)}</span>
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg>
+  `;
 }
 
 async function deleteDocument(docId) {
@@ -113,7 +129,10 @@ async function deleteDocument(docId) {
   if (res.ok) {
     if (selectedDocumentId === docId) {
       selectedDocumentId = null;
-      document.getElementById("activeScope").innerHTML = `<span class="scope-dot"></span><span>Scope: All Documents</span>`;
+      document.getElementById("activeScope").innerHTML = `
+        <span>Scope: All Documents</span>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg>
+      `;
     }
     await refreshDocuments();
   }
@@ -122,8 +141,13 @@ async function deleteDocument(docId) {
 function switchTab(tabName, btnEl) {
   document.querySelectorAll(".tab").forEach((t) => t.classList.remove("active"));
   document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
-  btnEl.classList.add("active");
+  if (btnEl) btnEl.classList.add("active");
   document.getElementById(`tab-${tabName}`).classList.add("active");
+}
+
+function switchTabByName(tabName) {
+  const btn = document.querySelector(`.tab[data-tab="${tabName}"]`);
+  switchTab(tabName, btn);
 }
 
 // --- Ask & Cite ---
@@ -135,7 +159,7 @@ async function handleAsk(e) {
 
   appendMessage("user", question);
   input.value = "";
-  const loadingCard = appendMessage("assistant", "Searching pgvector index...");
+  const loadingCard = appendMessage("assistant", "Searching Neon pgvector index...");
 
   try {
     const res = await fetch("/api/ask", {

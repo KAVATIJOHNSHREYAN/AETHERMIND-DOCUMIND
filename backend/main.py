@@ -59,11 +59,13 @@ class StudyRequest(BaseModel):
 @app.get("/", response_class=HTMLResponse)
 async def index(request: Request):
     docs = db.list_documents()
+    total_pages = sum(int(d.get("page_count") or 0) for d in docs)
     return templates.TemplateResponse(
         request=request,
         name="index.html",
         context={
             "documents": docs,
+            "total_pages": total_pages,
             "supported_formats": ", ".join(sorted(SUPPORTED_EXTENSIONS)),
         },
     )
