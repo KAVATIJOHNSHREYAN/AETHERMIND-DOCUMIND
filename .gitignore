@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+.venv/
+env/
+.env
+*.egg-info/
+dist/
+build/
+
+# Uploads & local cache
+uploads/
+.cache/
+
+# OS & IDE
+desktop.ini
+*.ico
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

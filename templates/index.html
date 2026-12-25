@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DocuMind — Private Offline RAG Knowledge Base & Study Assistant</title>
+  <link rel="stylesheet" href="/static/style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Sidebar: Document Library & Upload -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-logo">DM</div>
+        <div>
+          <h1>DocuMind</h1>
+          <p class="subtitle">Private RAG & Study Assistant</p>
+        </div>
+      </div>
+
+      <div id="dropzone" class="dropzone">
+        <input id="fileInput" type="file" accept=".pdf,.pptx,.docx,.txt,.md" hidden />
+        <div class="dropzone-icon">+</div>
+        <div class="dropzone-text">
+          <strong>Upload Knowledge Source</strong>
+          <span>{{ supported_formats }}</span>
+        </div>
+        <div id="uploadStatus" class="upload-status"></div>
+      </div>
+
+      <div class="sidebar-section">
+        <div class="section-header">
+          <span>Indexed Documents</span>
+          <span id="docCountBadge" class="badge">{{ documents|length }}</span>
+        </div>
+        <button class="doc-item active" data-doc-id="" onclick="selectDocument(null, this)">
+          <div class="doc-title">All Documents</div>
+          <div class="doc-meta">Search entire knowledge base</div>
+        </button>
+        <div id="docList" class="doc-list">
+          {% for doc in documents %}
+          <div class="doc-row" data-id="{{ doc.id }}">
+            <button class="doc-item" data-doc-id="{{ doc.id }}" onclick="selectDocument({{ doc.id }}, this)">
+              <div class="doc-title" title="{{ doc.filename }}">{{ doc.filename }}</div>
+              <div class="doc-meta">{{ doc.file_type|upper }} &bull; {{ doc.page_count }} pages &bull; {{ doc.chunk_count }} chunks</div>
+            </button>
+            <button class="icon-btn danger" title="Delete document" onclick="deleteDocument({{ doc.id }})">&times;</button>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="pill"><span class="dot"></span> Neon pgvector</div>
+        <div id="engineBadge" class="pill muted">Checking engine...</div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <main class="workspace">
+      <header class="topbar">
+        <nav class="tabs" role="tablist">
+          <button class="tab active" data-tab="ask" onclick="switchTab('ask', this)">Ask &amp; Cite</button>
+          <button class="tab" data-tab="flashcards" onclick="switchTab('flashcards', this)">Flashcards</button>
+          <button class="tab" data-tab="quiz" onclick="switchTab('quiz', this)">Quiz Mode</button>
+          <button class="tab" data-tab="mindmap" onclick="switchTab('mindmap', this)">Mind-Map</button>
+        </nav>
+        <div class="active-scope" id="activeScope">Scope: All Documents</div>
+      </header>
+
+      <!-- Tab 1: Ask & Cite -->
+      <section id="tab-ask" class="tab-panel active">
+        <div id="chatMessages" class="chat-messages">
+          <div class="welcome-card">
+            <h2>Ask your private knowledge base</h2>
+            <p>Upload PDFs, lecture slides, textbooks, or company docs. Every answer is grounded in pgvector semantic search with exact <strong>[Page X]</strong> citations.</p>
+          </div>
+        </div>
+        <form id="askForm" class="ask-bar" onsubmit="handleAsk(event)">
+          <input
+            id="questionInput"
+            type="text"
+            placeholder="Ask a question about your documents..."
+            autocomplete="off"
+            required
+          />
+          <button type="submit" id="askBtn" class="primary-btn">Ask</button>
+        </form>
+      </section>
+
+      <!-- Tab 2: Flashcards -->
+      <section id="tab-flashcards" class="tab-panel">
+        <div class="panel-toolbar">
+          <div>
+            <h2>Auto-Generated Flashcards</h2>
+            <p class="muted">Select a document in the sidebar and click Generate. Click any card to flip.</p>
+          </div>
+          <button class="primary-btn" onclick="handleGenerateFlashcards()">Generate Flashcards</button>
+        </div>
+        <div id="flashcardsContainer" class="cards-grid">
+          <div class="empty-state">Select a document and click <strong>Generate Flashcards</strong>.</div>
+        </div>
+      </section>
+
+      <!-- Tab 3: Quiz -->
+      <section id="tab-quiz" class="tab-panel">
+        <div class="panel-toolbar">
+          <div>
+            <h2>Interactive Study Quiz</h2>
+            <p class="muted">Test your comprehension with page-cited multiple-choice questions.</p>
+          </div>
+          <button class="primary-btn" onclick="handleGenerateQuiz()">Generate Quiz</button>
+        </div>
+        <div id="quizScoreBanner" class="score-banner hidden"></div>
+        <div id="quizContainer" class="quiz-list">
+          <div class="empty-state">Select a document and click <strong>Generate Quiz</strong>.</div>
+        </div>
+      </section>
+
+      <!-- Tab 4: Mind-Map -->
+      <section id="tab-mindmap" class="tab-panel">
+        <div class="panel-toolbar">
+          <div>
+            <h2>Mermaid.js Mind-Map Summary</h2>
+            <p class="muted">Visual concept hierarchy extracted from your document.</p>
+          </div>
+          <div class="toolbar-actions">
+            <button class="secondary-btn" onclick="copyMindmapCode()">Copy Mermaid</button>
+            <button class="primary-btn" onclick="handleGenerateMindmap()">Generate Mind-Map</button>
+          </div>
+        </div>
+        <div id="mindmapStage" class="mindmap-stage">
+          <div class="empty-state">Select a document and click <strong>Generate Mind-Map</strong>.</div>
+        </div>
+        <pre id="mindmapCode" class="code-box hidden"></pre>
+      </section>
+    </main>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
