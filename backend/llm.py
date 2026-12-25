@@ -23,13 +23,44 @@ STOPWORDS = {
 }
 
 
-async def _call_ollama(prompt: str, system: str = "") -> str | None:
+_cached_ollama_model: str | None = None
+
+
+async def _resolve_ollama_model(client: httpx.AsyncClient) -> str | None:
+    """Auto-detect an installed Ollama model (prefers configured model, else first available)."""
+    global _cached_ollama_model
     try:
-        async with httpx.AsyncClient(timeout=45.0) as client:
+        r = await client.get(f"{settings.ollama_base_url.rstrip('/')}/api/tags", timeout=2.5)
+        if r.status_code == 200:
+            names = [m.get("name", "") for m in r.json().get("models", []) if m.get("name")]
+            if not names:
+                _cached_ollama_model = None
+                return None
+            if settings.ollama_model in names:
+                _cached_ollama_model = settings.ollama_model
+                return _cached_ollama_model
+            # Match prefix (e.g. llama3.2 -> llama3.2:1b)
+            for n in names:
+                if n.startswith(settings.ollama_model):
+                    _cached_ollama_model = n
+                    return _cached_ollama_model
+            _cached_ollama_model = names[0]
+            return _cached_ollama_model
+    except Exception:
+        return None
+    return None
+
+
+async def _call_ollama(prompt: str, system: str = "") -> tuple[str | None, str | None]:
+    try:
+        async with httpx.AsyncClient(timeout=60.0) as client:
+            model_name = await _resolve_ollama_model(client)
+            if not model_name:
+                return None, None
             resp = await client.post(
                 f"{settings.ollama_base_url.rstrip('/')}/api/generate",
                 json={
-                    "model": settings.ollama_model,
+                    "model": model_name,
                     "prompt": prompt,
                     "system": system,
                     "stream": False,
@@ -39,10 +70,10 @@ async def _call_ollama(prompt: str, system: str = "") -> str | None:
                 data = resp.json()
                 text = (data.get("response") or "").strip()
                 if text:
-                    return text
+                    return text, model_name
     except Exception:
-        return None
-    return None
+        return None, None
+    return None, None
 
 
 async def _call_openai(prompt: str, system: str = "") -> str | None:
@@ -71,10 +102,10 @@ async def _call_openai(prompt: str, system: str = "") -> str | None:
 
 
 async def _generate_llm(prompt: str, system: str = "") -> tuple[str | None, str]:
-    """Try local private Ollama first, then optional OpenAI, else offline heuristic."""
-    ollama_out = await _call_ollama(prompt, system)
+    """Try local private Ollama first (auto-detecting any installed model), then optional OpenAI, else offline engine."""
+    ollama_out, model_name = await _call_ollama(prompt, system)
     if ollama_out:
-        return ollama_out, f"ollama/{settings.ollama_model}"
+        return ollama_out, f"ollama/{model_name}"
 
     openai_out = await _call_openai(prompt, system)
     if openai_out:
@@ -104,13 +135,48 @@ def _extract_json_block(raw: str) -> Any | None:
         return None
 
 
+GREETINGS = {"hi", "hello", "hey", "hii", "yo", "good morning", "good afternoon", "good evening"}
+
+
 async def answer_question(question: str, chunks: list[dict[str, Any]]) -> dict[str, Any]:
-    """Generate a grounded RAG answer with exact [Page X] citations."""
+    """Generate a grounded, conversational RAG answer with exact [Page X] citations."""
+    q_clean = re.sub(r"[^a-z0-9 ]+", "", question.lower()).strip()
+
+    # Handle casual greetings naturally like a real AI assistant
+    if q_clean in GREETINGS or q_clean in {"who are you", "what can you do", "help"}:
+        llm_hi, engine = await _generate_llm(
+            f"The user said: '{question}'. Reply warmly and concisely as DocuMind, a private offline AI knowledge & study assistant. Mention they can ask questions about their uploaded PDFs/docs, run OCR on scanned files, or generate flashcards, quizzes, mind-maps, and knowledge graphs.",
+            system="You are DocuMind, a friendly, concise private offline AI assistant.",
+        )
+        return {
+            "answer": llm_hi
+            or (
+                "Hello! I'm **DocuMind**, your private offline AI knowledge base and study assistant.\n\n"
+                "Ask me anything about your uploaded documents and I'll answer with exact **[Page X]** citations — "
+                "or switch tabs to generate **Flashcards**, **Quizzes**, **Mermaid Mind-Maps**, or explore the **AI Studio** (Knowledge Graph, AI Tutor, and Multi-Document Research)."
+            ),
+            "citations": [],
+            "engine": engine,
+        }
+
     if not chunks:
         return {
-            "answer": "No matching passages were found in the knowledge base. Upload a document first or try rephrasing your question.",
+            "answer": "I couldn't find matching passages in your knowledge base yet. Upload a document (PDF, DOCX, PPTX, image, or notes) on the left and ask again!",
             "citations": [],
             "engine": "offline-extractive-engine",
+        }
+
+    # Detect if all retrieved chunks are placeholder scanned-PDF notices
+    if all("Scanned/Image PDF:" in c.get("content", "") for c in chunks):
+        fname = chunks[0].get("filename", "your PDF")
+        return {
+            "answer": (
+                f"**{fname}** appears to be a scanned/image-based PDF without an embedded text layer yet.\n\n"
+                "Click the document icon next to it in the sidebar to open the **Document Reader**, then click **Run OCR Scan** — "
+                "I'll extract all text offline with RapidOCR and index it into Neon `pgvector` so you can ask questions with exact page citations!"
+            ),
+            "citations": [],
+            "engine": "offline-ocr-advisor",
         }
 
     context_blocks = []
