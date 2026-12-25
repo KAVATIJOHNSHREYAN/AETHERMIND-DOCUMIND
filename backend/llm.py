@@ -175,8 +175,9 @@ async def answer_question(question: str, chunks: list[dict[str, Any]]) -> dict[s
         llm_general, engine = await _generate_llm(
             question,
             system=(
-                "You are DocuMind, a private, offline AI knowledge & study assistant created as part of the AetherMind DocuMind project. "
-                "Answer the user's question clearly, accurately, and concisely."
+                "You are DocuMind, a private offline AI knowledge base and study assistant created by Kavati John Shreyan, "
+                "a Computer Science and Engineering (CSE) student, as part of the AetherMind DocuMind project. "
+                "Never invent fake team members or companies. Answer clearly, accurately, and concisely."
             ),
         )
         if llm_general:
