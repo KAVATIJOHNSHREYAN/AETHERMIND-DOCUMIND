@@ -174,3 +174,75 @@ class Bookmark(Base):
     page_number: Mapped[int] = mapped_column(Integer, default=1)
     label: Mapped[str] = mapped_column(String(200), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class KnowledgeNode(Base):
+    __tablename__ = "doc_kg_nodes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("doc_files.id", ondelete="CASCADE"), index=True)
+    label: Mapped[str] = mapped_column(String(160), nullable=False)
+    node_type: Mapped[str] = mapped_column(String(64), default="concept")
+    page_number: Mapped[int] = mapped_column(Integer, default=1)
+    excerpt: Mapped[str] = mapped_column(Text, default="")
+
+
+class KnowledgeEdge(Base):
+    __tablename__ = "doc_kg_edges"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    source_label: Mapped[str] = mapped_column(String(160), nullable=False)
+    target_label: Mapped[str] = mapped_column(String(160), nullable=False)
+    relation: Mapped[str] = mapped_column(String(80), default="relates_to")
+    weight: Mapped[int] = mapped_column(Integer, default=1)
+
+
+class DocumentVersion(Base):
+    __tablename__ = "doc_versions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("doc_files.id", ondelete="CASCADE"), index=True)
+    version_number: Mapped[int] = mapped_column(Integer, default=1)
+    change_summary: Mapped[str] = mapped_column(String(255), default="Initial upload")
+    page_count: Mapped[int] = mapped_column(Integer, default=0)
+    chunk_count: Mapped[int] = mapped_column(Integer, default=0)
+    tags_snapshot: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class TutorSession(Base):
+    __tablename__ = "doc_tutor_sessions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    document_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    topic: Mapped[str] = mapped_column(String(200), default="General Study")
+    difficulty: Mapped[str] = mapped_column(String(32), default="intermediate")
+    mastery_score: Mapped[int] = mapped_column(Integer, default=50)
+    history_json: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class LearningPath(Base):
+    __tablename__ = "doc_learning_paths"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("doc_files.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    milestones_json: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    completion_pct: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SemanticWorkspace(Base):
+    __tablename__ = "doc_semantic_workspaces"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    keywords: Mapped[str] = mapped_column(String(255), default="")
+    document_ids_json: Mapped[list[int]] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

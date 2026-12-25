@@ -700,3 +700,125 @@ function escapeHtml(str) {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
 }
+
+// --- Advanced Enterprise AI Studio ---
+async function buildKnowledgeGraphUI() {
+  const stage = document.getElementById("kgStage");
+  stage.innerHTML = `<span class="muted">Extracting entities &amp; relationships...</span>`;
+  const url = selectedDocumentId
+    ? `/api/advanced/knowledge-graph/build?document_id=${selectedDocumentId}`
+    : "/api/advanced/knowledge-graph/build";
+  const res = await fetch(url, { method: "POST" });
+  const data = await res.json();
+  try {
+    const { svg } = await mermaid.render(`kg-${Date.now()}`, data.mermaid);
+    stage.innerHTML = svg;
+    showToast(`Knowledge Graph built (${data.nodes.length} nodes, ${data.edges.length} edges).`, "success");
+  } catch {
+    stage.textContent = data.mermaid;
+  }
+}
+
+async function runTutorStep(e) {
+  e.preventDefault();
+  const topic = document.getElementById("tutorTopic").value.trim();
+  const userAnswer = document.getElementById("tutorAnswer").value.trim() || null;
+  const out = document.getElementById("tutorOutput");
+  out.textContent = "Preparing Socratic tutor step...";
+  const res = await fetch("/api/advanced/tutor/step", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ topic, user_answer: userAnswer, document_id: selectedDocumentId }),
+  });
+  const d = await res.json();
+  out.innerHTML = `
+    ${d.feedback ? `<div style="color:#15803d;font-weight:600;margin-bottom:6px">${escapeHtml(d.feedback)}</div>` : ""}
+    <div style="white-space:pre-wrap;margin-bottom:8px">${escapeHtml(d.explanation)}</div>
+    <div class="muted"><strong>Hint:</strong> ${escapeHtml(d.hint)}</div>
+    <div style="margin-top:6px"><strong>Check-in Question:</strong> ${escapeHtml(d.question)}</div>
+    <div class="muted" style="margin-top:4px">Mastery Score: ${d.mastery_score}%</div>
+  `;
+}
+
+async function runResearchCompare(e) {
+  e.preventDefault();
+  const question = document.getElementById("researchQuery").value.trim();
+  const out = document.getElementById("researchOutput");
+  out.textContent = "Comparing evidence across documents...";
+  const res = await fetch("/api/advanced/research/compare", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ question }),
+  });
+  const d = await res.json();
+  out.innerHTML = `<div style="white-space:pre-wrap">${escapeHtml(d.synthesis)}</div>`;
+}
+
+async function generateLearningPathUI() {
+  if (!selectedDocumentId) return showToast("Select a document in the sidebar first.", "error");
+  const out = document.getElementById("learningPathOutput");
+  out.innerHTML = `<span class="muted">Generating roadmap...</span>`;
+  const res = await fetch("/api/advanced/learning-path/generate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ document_id: selectedDocumentId }),
+  });
+  const d = await res.json();
+  out.innerHTML = (d.milestones || [])
+    .map(
+      (m) => `
+      <div class="recent-item" style="display:flex;justify-content:space-between;align-items:center">
+        <div><strong>${escapeHtml(m.title)}</strong><div class="muted">Page ${m.page_number} &bull; ~${m.estimated_minutes} min</div></div>
+        <button class="tiny-link" onclick="openReader(${selectedDocumentId}, ${m.page_number})">Study</button>
+      </div>`
+    )
+    .join("");
+  showToast("Learning roadmap generated.", "success");
+}
+
+async function runExplainVisual(e) {
+  e.preventDefault();
+  const topic = document.getElementById("visualTopic").value.trim();
+  const stage = document.getElementById("visualStage");
+  stage.innerHTML = `<span class="muted">Generating Mermaid diagram...</span>`;
+  const res = await fetch("/api/advanced/explain-visual", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ topic, document_id: selectedDocumentId }),
+  });
+  const d = await res.json();
+  try {
+    const { svg } = await mermaid.render(`vis-${Date.now()}`, d.mermaid);
+    stage.innerHTML = svg;
+  } catch {
+    stage.textContent = d.mermaid;
+  }
+}
+
+async function clusterWorkspacesUI() {
+  const out = document.getElementById("workspaceTimelineOutput");
+  const res = await fetch("/api/advanced/workspaces/cluster", { method: "POST" });
+  const d = await res.json();
+  out.innerHTML = (d.workspaces || []).length
+    ? d.workspaces.map((w) => `<div class="recent-item"><strong>${escapeHtml(w.name)}</strong><div class="muted">${w.document_ids.length} docs &bull; ${escapeHtml(w.keywords)}</div></div>`).join("")
+    : `<span class="muted">Upload documents first to auto-cluster.</span>`;
+  showToast("Semantic workspaces clustered.", "success");
+}
+
+async function loadTimelineUI() {
+  if (!selectedDocumentId) return showToast("Select a document in the sidebar first.", "error");
+  const out = document.getElementById("workspaceTimelineOutput");
+  const res = await fetch(`/api/advanced/timeline/${selectedDocumentId}`);
+  const d = await res.json();
+  out.innerHTML = (d.versions || [])
+    .map((v) => `<div class="recent-item"><strong>v${v.version_number} — ${escapeHtml(v.change_summary)}</strong><div class="muted">${v.page_count} pages &bull; ${v.chunk_count} chunks</div></div>`)
+    .join("");
+}
+
+async function loadOfflineEngineStatus() {
+  const banner = document.getElementById("engineStatusBanner");
+  const res = await fetch("/api/advanced/engine/status");
+  const d = await res.json();
+  banner.textContent = `Mode: ${d.mode.toUpperCase()} | Embeddings: ${d.embedding_backend} | LLM: ${d.active_llm} | ${d.hardware}`;
+  banner.classList.remove("hidden");
+}

@@ -75,6 +75,10 @@
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
             History &amp; Bookmarks
           </button>
+          <button class="mini-nav-btn" onclick="switchTabByName('studio')">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+            AI Studio (Graph, Tutor, Research)
+          </button>
           <button class="mini-nav-btn" onclick="switchTabByName('settings')">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
             Settings
@@ -448,7 +452,86 @@
         </div>
       </section>
 
-      <!-- Tab 8: Settings -->
+      <!-- Tab 8: AI Studio (Knowledge Graph, Tutor, Research, Learning Path, Visuals, Workspaces, Timeline, Engine) -->
+      <section id="tab-studio" class="tab-panel">
+        <div class="panel-toolbar">
+          <div>
+            <h2>Enterprise AI Studio</h2>
+            <p class="muted">Knowledge Graph, Socratic AI Tutor, Multi-Document Research, Learning Paths, Visual Explanations, Semantic Workspaces, Timeline &amp; Offline Engine.</p>
+          </div>
+          <div class="toolbar-actions">
+            <button class="secondary-btn pill-btn" onclick="loadOfflineEngineStatus()">Engine Status</button>
+            <button class="primary-btn pill-btn" onclick="buildKnowledgeGraphUI()">Rebuild Knowledge Graph</button>
+          </div>
+        </div>
+
+        <div id="engineStatusBanner" class="score-banner hidden"></div>
+
+        <div class="analytics-grid">
+          <!-- 1. Knowledge Graph -->
+          <div class="card-box">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+              <h3>1. Knowledge Graph</h3>
+              <button class="tiny-link" onclick="buildKnowledgeGraphUI()">Extract Concepts</button>
+            </div>
+            <div id="kgStage" class="mindmap-stage" style="min-height:220px"><span class="muted">Click Extract Concepts to visualize entity relationships.</span></div>
+          </div>
+
+          <!-- 2. AI Tutor Mode -->
+          <div class="card-box">
+            <h3>2. AI Tutor Mode</h3>
+            <form onsubmit="runTutorStep(event)" style="display:flex;flex-direction:column;gap:8px;margin-bottom:10px">
+              <input id="tutorTopic" type="text" placeholder="Topic to learn step-by-step..." required style="padding:9px 12px;border:1px solid var(--border-strong);border-radius:10px" />
+              <input id="tutorAnswer" type="text" placeholder="Your answer (optional, for evaluation)..." style="padding:9px 12px;border:1px solid var(--border-strong);border-radius:10px" />
+              <button type="submit" class="primary-btn pill-btn" style="align-self:flex-start">Start / Evaluate Step</button>
+            </form>
+            <div id="tutorOutput" class="recent-item muted">Ask the AI Tutor to guide you through any concept from your documents.</div>
+          </div>
+
+          <!-- 3. AI Research Assistant -->
+          <div class="card-box">
+            <h3>3. Multi-Document Research Assistant</h3>
+            <form onsubmit="runResearchCompare(event)" style="display:flex;gap:8px;margin-bottom:10px">
+              <input id="researchQuery" type="text" placeholder="Compare concepts across all documents..." required style="flex:1;padding:9px 12px;border:1px solid var(--border-strong);border-radius:10px" />
+              <button type="submit" class="primary-btn pill-btn">Compare</button>
+            </form>
+            <div id="researchOutput" class="recent-item muted">Synthesize evidence across multiple uploaded sources with citations.</div>
+          </div>
+
+          <!-- 4. Learning Path Generator -->
+          <div class="card-box">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+              <h3>4. Learning Path Generator</h3>
+              <button class="primary-btn pill-btn" onclick="generateLearningPathUI()">Generate Roadmap</button>
+            </div>
+            <div id="learningPathOutput" class="recent-list"><span class="muted">Select a document in the sidebar and click Generate Roadmap.</span></div>
+          </div>
+
+          <!-- 5. Explain with Visuals -->
+          <div class="card-box">
+            <h3>5. Explain with Visuals</h3>
+            <form onsubmit="runExplainVisual(event)" style="display:flex;gap:8px;margin-bottom:10px">
+              <input id="visualTopic" type="text" placeholder="Concept to diagram (e.g. RAG pipeline)..." required style="flex:1;padding:9px 12px;border:1px solid var(--border-strong);border-radius:10px" />
+              <button type="submit" class="primary-btn pill-btn">Diagram</button>
+            </form>
+            <div id="visualStage" class="mindmap-stage" style="min-height:180px"><span class="muted">Auto-generated Mermaid diagrams grounded in your documents.</span></div>
+          </div>
+
+          <!-- 6. Semantic Workspaces & Document Timeline -->
+          <div class="card-box">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+              <h3>6. Semantic Workspaces &amp; Timeline</h3>
+              <div style="display:flex;gap:8px">
+                <button class="tiny-link" onclick="clusterWorkspacesUI()">Auto-Cluster</button>
+                <button class="tiny-link" onclick="loadTimelineUI()">Doc Timeline</button>
+              </div>
+            </div>
+            <div id="workspaceTimelineOutput" class="recent-list"><span class="muted">Click Auto-Cluster to group documents by meaning, or Doc Timeline to inspect versions.</span></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Tab 9: Settings -->
       <section id="tab-settings" class="tab-panel">
         <div class="panel-toolbar">
           <div>
