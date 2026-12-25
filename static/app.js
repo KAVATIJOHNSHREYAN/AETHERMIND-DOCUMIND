@@ -481,6 +481,16 @@ async function bookmarkCurrentPage() {
   if (res.ok) showToast(`Bookmarked Page ${currentReaderPage}.`, "success");
 }
 
+async function runOcrCurrentDoc() {
+  if (!currentReaderDocId) return;
+  showToast("Running offline high-precision OCR scan...", "info");
+  const res = await fetch(`/api/documents/${currentReaderDocId}/ocr`, { method: "POST" });
+  const d = await res.json();
+  if (!res.ok) return showToast(d.detail || "OCR scan failed.", "error");
+  showToast(`OCR complete: ${d.pages_scanned} pages, ${d.chunks_indexed} chunks (conf: ${d.avg_confidence})`, "success");
+  await refreshDocuments();
+}
+
 async function addNoteCurrentPage() {
   if (!currentReaderDocId) return;
   const text = prompt(`Add note for Page ${currentReaderPage}:`);

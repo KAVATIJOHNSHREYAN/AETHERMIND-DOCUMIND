@@ -13,6 +13,7 @@ from pypdf import PdfReader
 
 from backend.config import settings
 from backend.embeddings import embed_texts
+from backend.services.ocr import IMAGE_EXTENSIONS, ocr_image_bytes, ocr_pdf_pages
 
 # Widely advertised formats, while also gracefully accepting any other file type
 SUPPORTED_EXTENSIONS = {
@@ -47,20 +48,42 @@ def extract_pages(filename: str, raw_bytes: bytes) -> list[tuple[int, str]]:
     if ext == ".pdf":
         reader = PdfReader(io.BytesIO(raw_bytes))
         total = len(reader.pages)
+        missing_pages: list[int] = []
+        page_texts: dict[int, str] = {}
         for idx, page in enumerate(reader.pages, start=1):
             text = _clean_text(page.extract_text() or "")
             if text:
-                pages.append((idx, text))
-        if not pages and total > 0:
-            # Scanned / image-only PDF fallback so it still uploads & opens
-            for idx in range(1, total + 1):
+                page_texts[idx] = text
+            else:
+                missing_pages.append(idx)
+
+        # Auto-OCR scanned/image-only pages (up to first 15 pages inline to keep uploads snappy)
+        if missing_pages:
+            ocr_map = ocr_pdf_pages(raw_bytes, page_numbers=missing_pages[:15], dpi=180)
+            for p_num, res in ocr_map.items():
+                cleaned = _clean_text(res.get("text") or "")
+                if cleaned:
+                    page_texts[p_num] = cleaned
+
+        for idx in range(1, total + 1):
+            if idx in page_texts:
+                pages.append((idx, page_texts[idx]))
+            else:
                 pages.append(
                     (
                         idx,
                         f"[Page {idx} of {total} — Scanned/Image PDF: '{filename}'. "
-                        "No embedded text layer detected on this page.]",
+                        "Click 'Run OCR Scan' in the Document Reader to extract full text.]",
                     )
                 )
+
+    elif ext in IMAGE_EXTENSIONS:
+        ocr_res = ocr_image_bytes(raw_bytes)
+        cleaned = _clean_text(ocr_res.get("text") or "")
+        if cleaned:
+            pages.append((1, cleaned))
+        else:
+            pages.append((1, f"[Image file '{filename}' ({len(raw_bytes)} bytes) — no text detected by OCR.]"))
 
     elif ext == ".pptx":
         prs = Presentation(io.BytesIO(raw_bytes))

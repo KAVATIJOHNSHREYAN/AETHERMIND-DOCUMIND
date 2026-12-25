@@ -218,6 +218,100 @@ def delete_document(
     return {"deleted": True, "document_id": document_id}
 
 
+@router.post("/documents/{document_id}/ocr")
+def run_document_ocr(
+    document_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Run high-precision offline OCR on an uploaded PDF or image and re-index its pgvector chunks."""
+    from sqlalchemy import delete as sa_delete, func
+    from backend.db.models import DocumentVersion
+    from backend.embeddings import embed_texts
+    from backend.ingestion import chunk_pages
+    from backend.services.ocr import IMAGE_EXTENSIONS, ocr_image_bytes, ocr_pdf_pages
+
+    doc = db.scalar(select(Document).where(Document.id == document_id, Document.user_id == user.id))
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found.")
+
+    file_path = UPLOADS_DIR / f"{doc.id}_{doc.filename}"
+    if not file_path.exists():
+        raise HTTPException(status_code=404, detail="Original file not found locally. Please re-upload.")
+
+    raw_bytes = file_path.read_bytes()
+    ext = Path(doc.filename).suffix.lower()
+
+    extracted_pages: list[tuple[int, str]] = []
+    confidences: list[float] = []
+
+    if ext == ".pdf":
+        ocr_map = ocr_pdf_pages(raw_bytes, dpi=200)
+        for p_num, res in sorted(ocr_map.items()):
+            txt = (res.get("text") or "").strip()
+            if txt:
+                extracted_pages.append((p_num, txt))
+                if res.get("confidence"):
+                    confidences.append(float(res["confidence"]))
+    elif ext in IMAGE_EXTENSIONS:
+        res = ocr_image_bytes(raw_bytes)
+        txt = (res.get("text") or "").strip()
+        if txt:
+            extracted_pages.append((1, txt))
+            if res.get("confidence"):
+                confidences.append(float(res["confidence"]))
+    else:
+        raise HTTPException(status_code=400, detail="OCR is supported for PDF and image files.")
+
+    if not extracted_pages:
+        raise HTTPException(status_code=422, detail="OCR completed, but no readable text was detected.")
+
+    chunks = chunk_pages(extracted_pages)
+    vectors = embed_texts([c["content"] for c in chunks])
+
+    db.execute(sa_delete(DocumentChunk).where(DocumentChunk.document_id == doc.id))
+    db.add_all(
+        [
+            DocumentChunk(
+                document_id=doc.id,
+                page_number=c["page_number"],
+                chunk_index=c["chunk_index"],
+                content=c["content"],
+                embedding=vec,
+            )
+            for c, vec in zip(chunks, vectors)
+        ]
+    )
+    doc.page_count = max(doc.page_count, len(extracted_pages))
+    doc.chunk_count = len(chunks)
+    doc.summary = extracted_pages[0][1][:400]
+
+    latest_v = db.scalar(
+        select(func.coalesce(func.max(DocumentVersion.version_number), 0)).where(
+            DocumentVersion.document_id == doc.id
+        )
+    )
+    db.add(
+        DocumentVersion(
+            document_id=doc.id,
+            version_number=int(latest_v or 0) + 1,
+            change_summary=f"Offline OCR scan ({len(extracted_pages)} pages, {len(chunks)} chunks)",
+            page_count=doc.page_count,
+            chunk_count=doc.chunk_count,
+            tags_snapshot=doc.tags,
+        )
+    )
+    db.commit()
+
+    avg_conf = round(sum(confidences) / len(confidences), 3) if confidences else 0.0
+    return {
+        "ocr_completed": True,
+        "pages_scanned": len(extracted_pages),
+        "chunks_indexed": len(chunks),
+        "avg_confidence": avg_conf,
+    }
+
+
 @router.get("/documents/{document_id}/file")
 def get_document_file(
     document_id: int,
