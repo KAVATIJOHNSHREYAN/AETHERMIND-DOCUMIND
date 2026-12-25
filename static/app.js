@@ -512,11 +512,17 @@ async function saveSettings() {
 async function openReader(documentId, targetPage = 1) {
   const modal = document.getElementById("readerModal");
   modal.classList.remove("hidden");
-  document.getElementById("readerContent").textContent = "Loading document pages...";
+  const contentEl = document.getElementById("readerContent");
+  contentEl.textContent = "Loading document pages...";
 
   const res = await fetch(`/api/documents/${documentId}/pages`);
   const data = await res.json();
-  document.getElementById("readerTitle").textContent = data.document.filename;
+  const doc = data.document;
+  const ftype = (doc.file_type || "").toLowerCase();
+  const isPdf = ftype === "pdf" && data.has_original_file;
+  const isImage = ["png", "jpg", "jpeg", "webp", "gif", "bmp"].includes(ftype) && data.has_original_file;
+
+  document.getElementById("readerTitle").textContent = doc.filename;
 
   const thumbs = document.getElementById("readerThumbs");
   const pages = data.pages || [];
@@ -526,8 +532,18 @@ async function openReader(documentId, targetPage = 1) {
     const found = pages.find((p) => p.page_number === pageNum) || pages[0];
     if (!found) return;
     document.getElementById("readerPageIndicator").textContent = `Page ${found.page_number} of ${pages.length}`;
-    document.getElementById("readerContent").textContent = found.content;
     thumbs.querySelectorAll(".thumb-btn").forEach((b) => b.classList.toggle("active", Number(b.dataset.page) === found.page_number));
+
+    if (isPdf) {
+      contentEl.style.padding = "0";
+      contentEl.innerHTML = `<iframe src="${data.file_url}#page=${found.page_number}" style="width:100%;height:100%;border:none;border-radius:10px;" title="${escapeHtml(doc.filename)}"></iframe>`;
+    } else if (isImage) {
+      contentEl.style.padding = "12px";
+      contentEl.innerHTML = `<img src="${data.file_url}" alt="${escapeHtml(doc.filename)}" style="max-width:100%;max-height:100%;border-radius:10px;display:block;margin:auto;" />`;
+    } else {
+      contentEl.style.padding = "18px";
+      contentEl.textContent = found.content;
+    }
   };
 
   pages.forEach((p) => {

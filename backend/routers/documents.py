@@ -5,11 +5,15 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from backend.core.config import settings
+from backend.core.config import BASE_DIR, settings
+
+UPLOADS_DIR = BASE_DIR / "uploads"
+UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
 from backend.core.security import sanitize_filename
 from backend.db.models import Document, DocumentChunk, Folder, User
 from backend.db.session import get_db
@@ -161,6 +165,13 @@ async def upload_document(
     )
     db.commit()
     db.refresh(doc)
+
+    # Save original file locally so PDFs & images can be viewed natively in the reader
+    try:
+        (UPLOADS_DIR / f"{doc.id}_{doc.filename}").write_bytes(raw_bytes)
+    except Exception:
+        pass
+
     record_audit(db, user.id, "document.upload", f"Indexed {doc.filename} ({doc.chunk_count} chunks)", request)
     return {"document": _serialize_doc(doc)}
 
@@ -207,6 +218,26 @@ def delete_document(
     return {"deleted": True, "document_id": document_id}
 
 
+@router.get("/documents/{document_id}/file")
+def get_document_file(
+    document_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Serve the original uploaded PDF/image inline for the visual reader."""
+    doc = db.scalar(select(Document).where(Document.id == document_id, Document.user_id == user.id))
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found.")
+    file_path = UPLOADS_DIR / f"{doc.id}_{doc.filename}"
+    if not file_path.exists():
+        raise HTTPException(status_code=404, detail="Original file not stored locally. Please re-upload.")
+    return FileResponse(
+        path=str(file_path),
+        filename=doc.filename,
+        headers={"Content-Disposition": f'inline; filename="{doc.filename}"'},
+    )
+
+
 @router.get("/documents/{document_id}/pages")
 def get_document_pages(
     document_id: int,
@@ -228,8 +259,11 @@ def get_document_pages(
     for c in chunks:
         pages_map.setdefault(c.page_number, []).append(c.content)
 
+    has_file = (UPLOADS_DIR / f"{doc.id}_{doc.filename}").exists()
     return {
         "document": _serialize_doc(doc),
+        "has_original_file": has_file,
+        "file_url": f"/api/documents/{doc.id}/file" if has_file else None,
         "pages": [
             {"page_number": p, "content": "\n\n".join(parts)}
             for p, parts in sorted(pages_map.items())
