@@ -32,7 +32,7 @@
 
       <!-- Upload Card -->
       <div id="dropzone" class="dropzone" role="button" tabindex="0">
-        <input id="fileInput" type="file" accept=".pdf,.pptx,.docx,.txt,.md" hidden />
+        <input id="fileInput" type="file" hidden />
         <div class="dropzone-icon">
           <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/>
@@ -42,8 +42,8 @@
         </div>
         <div class="dropzone-text">
           <strong>Upload Knowledge Source</strong>
-          <span>Drop files or click to upload</span>
-          <small>{{ supported_formats }}</small>
+          <span>Drop any file or click to upload</span>
+          <small>PDF, DOCX, PPTX, CSV, JSON, MD, TXT &amp; all formats</small>
         </div>
         <div id="uploadStatus" class="upload-status"></div>
       </div>

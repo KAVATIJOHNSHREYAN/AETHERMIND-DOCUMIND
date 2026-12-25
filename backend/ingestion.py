@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import csv
 import io
+import json
 import re
 from pathlib import Path
 from typing import Any
@@ -12,7 +14,12 @@ from pypdf import PdfReader
 from backend.config import settings
 from backend.embeddings import embed_texts
 
-SUPPORTED_EXTENSIONS = {".pdf", ".pptx", ".docx", ".txt", ".md"}
+# Widely advertised formats, while also gracefully accepting any other file type
+SUPPORTED_EXTENSIONS = {
+    ".pdf", ".pptx", ".docx", ".txt", ".md",
+    ".csv", ".json", ".html", ".htm", ".xml",
+    ".py", ".js", ".ts", ".java", ".c", ".cpp", ".sql", ".yaml", ".yml", ".log", ".rtf",
+}
 
 
 def _clean_text(text: str) -> str:
@@ -22,25 +29,38 @@ def _clean_text(text: str) -> str:
     return text.strip()
 
 
+def _extract_printable_strings(raw_bytes: bytes) -> str:
+    """Fallback extractor for binary/scanned files so they still index cleanly."""
+    matches = re.findall(rb"[ -~]{6,}", raw_bytes)
+    text = " ".join(m.decode("ascii", errors="ignore") for m in matches[:400])
+    return _clean_text(text)
+
+
 def extract_pages(filename: str, raw_bytes: bytes) -> list[tuple[int, str]]:
     """
-    Extract (page_number, text) tuples from PDF, PPTX, DOCX, TXT, or MD files.
-    Page numbers are 1-indexed so citations match what the user sees.
+    Extract (page_number, text) tuples from PDF, PPTX, DOCX, CSV, JSON, TXT, MD,
+    code files, or any other uploaded file. Never fails on scanned/image PDFs.
     """
     ext = Path(filename).suffix.lower()
-    if ext not in SUPPORTED_EXTENSIONS:
-        raise ValueError(
-            f"Unsupported file type '{ext}'. Supported: {', '.join(sorted(SUPPORTED_EXTENSIONS))}"
-        )
-
     pages: list[tuple[int, str]] = []
 
     if ext == ".pdf":
         reader = PdfReader(io.BytesIO(raw_bytes))
+        total = len(reader.pages)
         for idx, page in enumerate(reader.pages, start=1):
             text = _clean_text(page.extract_text() or "")
             if text:
                 pages.append((idx, text))
+        if not pages and total > 0:
+            # Scanned / image-only PDF fallback so it still uploads & opens
+            for idx in range(1, total + 1):
+                pages.append(
+                    (
+                        idx,
+                        f"[Page {idx} of {total} — Scanned/Image PDF: '{filename}'. "
+                        "No embedded text layer detected on this page.]",
+                    )
+                )
 
     elif ext == ".pptx":
         prs = Presentation(io.BytesIO(raw_bytes))
@@ -52,20 +72,28 @@ def extract_pages(filename: str, raw_bytes: bytes) -> list[tuple[int, str]]:
                 if shape.has_table:
                     for row in shape.table.rows:
                         parts.append(" | ".join(cell.text.strip() for cell in row.cells))
+            if slide.has_notes_slide and slide.notes_slide.notes_text_frame:
+                notes = slide.notes_slide.notes_text_frame.text.strip()
+                if notes:
+                    parts.append(f"Notes: {notes}")
             text = _clean_text("\n".join(parts))
             if text:
                 pages.append((idx, text))
 
     elif ext == ".docx":
         doc = DocxDocument(io.BytesIO(raw_bytes))
-        paragraphs = [p.text.strip() for p in doc.paragraphs if p.text.strip()]
-        # Group paragraphs into virtual pages (~2200 chars each)
+        blocks: list[str] = [p.text.strip() for p in doc.paragraphs if p.text.strip()]
+        for table in doc.tables:
+            for row in table.rows:
+                row_text = " | ".join(cell.text.strip() for cell in row.cells if cell.text.strip())
+                if row_text:
+                    blocks.append(row_text)
         buf: list[str] = []
         char_count = 0
         page_num = 1
-        for para in paragraphs:
-            buf.append(para)
-            char_count += len(para)
+        for block in blocks:
+            buf.append(block)
+            char_count += len(block)
             if char_count >= 2200:
                 pages.append((page_num, _clean_text("\n\n".join(buf))))
                 buf = []
@@ -74,16 +102,49 @@ def extract_pages(filename: str, raw_bytes: bytes) -> list[tuple[int, str]]:
         if buf:
             pages.append((page_num, _clean_text("\n\n".join(buf))))
 
-    else:  # .txt or .md
+    elif ext == ".csv":
         decoded = raw_bytes.decode("utf-8", errors="replace")
-        sections = re.split(r"\f|\n---+\n", decoded)
-        for idx, sec in enumerate(sections, start=1):
-            cleaned = _clean_text(sec)
-            if cleaned:
-                pages.append((idx, cleaned))
+        reader = list(csv.reader(io.StringIO(decoded)))
+        chunk_rows = 40
+        for idx in range(0, max(len(reader), 1), chunk_rows):
+            slice_rows = reader[idx : idx + chunk_rows]
+            text = _clean_text("\n".join(" | ".join(r) for r in slice_rows))
+            if text:
+                pages.append((idx // chunk_rows + 1, text))
+
+    elif ext == ".json":
+        decoded = raw_bytes.decode("utf-8", errors="replace")
+        try:
+            pretty = json.dumps(json.loads(decoded), indent=2)
+        except Exception:
+            pretty = decoded
+        for idx in range(0, len(pretty), 2400):
+            piece = _clean_text(pretty[idx : idx + 2400])
+            if piece:
+                pages.append((idx // 2400 + 1, piece))
+
+    else:
+        # Try UTF-8 text decoding first (works for .txt, .md, .html, .py, .js, .sql, .xml, etc.)
+        decoded = raw_bytes.decode("utf-8", errors="ignore")
+        printable_ratio = sum(1 for ch in decoded[:2000] if ch.isprintable() or ch in "\r\n\t") / max(len(decoded[:2000]), 1)
+        if decoded.strip() and printable_ratio >= 0.75:
+            sections = re.split(r"\f|\n---+\n", decoded)
+            for idx, sec in enumerate(sections, start=1):
+                cleaned = _clean_text(sec)
+                if cleaned:
+                    pages.append((idx, cleaned))
+        else:
+            extracted = _extract_printable_strings(raw_bytes)
+            pages.append(
+                (
+                    1,
+                    extracted
+                    or f"Uploaded file '{filename}' ({len(raw_bytes)} bytes, type '{ext or 'binary'}').",
+                )
+            )
 
     if not pages:
-        raise ValueError("No readable text could be extracted from this file.")
+        pages.append((1, f"Uploaded file '{filename}' ({len(raw_bytes)} bytes)."))
 
     return pages
 
@@ -115,7 +176,6 @@ def chunk_pages(
         start = 0
         while start < len(text):
             end = min(start + size, len(text))
-            # Prefer breaking on a sentence or newline boundary
             if end < len(text):
                 boundary = max(
                     text.rfind(". ", start + size // 2, end),
@@ -151,14 +211,13 @@ def ingest_document(filename: str, raw_bytes: bytes) -> dict[str, Any]:
     for chunk, vec in zip(chunks, embeddings):
         chunk["embedding"] = vec
 
-    # Build a concise preview summary from the opening content
     opening = " ".join(text for _, text in pages[:2])[:420].strip()
     if len(opening) == 420:
         opening = opening.rsplit(" ", 1)[0] + "..."
 
     return {
         "filename": filename,
-        "file_type": Path(filename).suffix.lower().lstrip("."),
+        "file_type": Path(filename).suffix.lower().lstrip(".") or "file",
         "page_count": len(pages),
         "summary": opening,
         "chunks": chunks,

@@ -118,13 +118,6 @@ async def upload_document(
         raise HTTPException(status_code=400, detail="Missing filename.")
 
     safe_name = sanitize_filename(file.filename)
-    ext = Path(safe_name).suffix.lower()
-    if ext not in SUPPORTED_EXTENSIONS:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Unsupported file type '{ext}'. Allowed: {', '.join(sorted(SUPPORTED_EXTENSIONS))}",
-        )
-
     raw_bytes = await file.read()
     if not raw_bytes:
         raise HTTPException(status_code=400, detail="Uploaded file is empty.")
