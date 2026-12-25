@@ -16,11 +16,15 @@ mermaid.initialize({
 let selectedDocumentId = null;
 let selectedDocumentName = "All Documents";
 let lastMermaidCode = "";
+let lastArtifacts = { flashcards: null, quiz: null, mindmap: null };
 let quizState = { total: 0, answered: 0, correct: 0 };
+let authMode = "login";
+let artifactsChartInstance = null;
 
 document.addEventListener("DOMContentLoaded", () => {
   initDropzone();
   fetchHealth();
+  loadSettings();
 });
 
 async function fetchHealth() {
@@ -33,7 +37,7 @@ async function fetchHealth() {
       el.title = data.embedding_backend;
     }
   } catch {
-    // keep default label
+    // ignore
   }
 }
 
@@ -80,8 +84,9 @@ async function uploadFile(file) {
   }
 }
 
-async function refreshDocuments() {
-  const res = await fetch("/api/documents");
+async function refreshDocuments(folderId = null) {
+  const url = folderId ? `/api/documents?folder_id=${folderId}` : "/api/documents";
+  const res = await fetch(url);
   const data = await res.json();
   const docs = data.documents || [];
   const totalPages = docs.reduce((acc, d) => acc + (Number(d.page_count) || 0), 0);
@@ -105,6 +110,7 @@ async function refreshDocuments() {
           <div class="doc-title" title="${escapeHtml(doc.filename)}">${escapeHtml(doc.filename)}</div>
           <div class="doc-meta">${escapeHtml(doc.file_type.toUpperCase())} &bull; ${doc.page_count} pages &bull; ${doc.chunk_count} chunks</div>
         </button>
+        <button class="icon-btn" title="Open Reader" onclick="openReader(${doc.id}, 1)">&#128196;</button>
         <button class="icon-btn danger" title="Delete document" onclick="deleteDocument(${doc.id})">&times;</button>
       </div>`
     )
@@ -129,13 +135,34 @@ async function deleteDocument(docId) {
   if (res.ok) {
     if (selectedDocumentId === docId) {
       selectedDocumentId = null;
-      document.getElementById("activeScope").innerHTML = `
-        <span>Scope: All Documents</span>
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg>
-      `;
+      document.getElementById("activeScope").innerHTML = `<span>Scope: All Documents</span>`;
     }
     await refreshDocuments();
   }
+}
+
+async function promptCreateFolder() {
+  const name = prompt("New collection / folder name:");
+  if (!name || !name.trim()) return;
+  const res = await fetch("/api/folders", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: name.trim() }),
+  });
+  if (res.ok) {
+    const data = await res.json();
+    const wrap = document.getElementById("folderList");
+    const btn = document.createElement("button");
+    btn.className = "folder-chip";
+    btn.textContent = data.folder.name;
+    btn.onclick = () => filterByFolder(data.folder.id, data.folder.name);
+    wrap.prepend(btn);
+  }
+}
+
+function filterByFolder(folderId, name) {
+  refreshDocuments(folderId);
+  document.getElementById("activeScope").innerHTML = `<span>Collection: ${escapeHtml(name)}</span>`;
 }
 
 function switchTab(tabName, btnEl) {
@@ -143,6 +170,8 @@ function switchTab(tabName, btnEl) {
   document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
   if (btnEl) btnEl.classList.add("active");
   document.getElementById(`tab-${tabName}`).classList.add("active");
+  if (tabName === "analytics") loadAnalytics();
+  if (tabName === "settings") loadSettings();
 }
 
 function switchTabByName(tabName) {
@@ -162,18 +191,14 @@ async function handleAsk(e) {
   const loadingCard = appendMessage("assistant", "Searching Neon pgvector index...");
 
   try {
+    const topK = Number(document.getElementById("setTopK")?.value || 5);
     const res = await fetch("/api/ask", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        question,
-        document_id: selectedDocumentId,
-        top_k: 5,
-      }),
+      body: JSON.stringify({ question, document_id: selectedDocumentId, top_k: topK }),
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.detail || "Query failed");
-
     renderAssistantMessage(loadingCard, data);
   } catch (err) {
     loadingCard.querySelector(".msg-body").textContent = `Error: ${err.message}`;
@@ -194,9 +219,9 @@ function renderAssistantMessage(card, data) {
   const citationsHtml = (data.citations || [])
     .map(
       (c) => `
-      <div class="citation-chip">
+      <div class="citation-chip" onclick="openReader(${c.document_id}, ${c.page_number})" title="Click to open Page ${c.page_number}">
         <strong>${escapeHtml(c.filename)} &bull; Page ${c.page_number}</strong>
-        <span class="muted"> (score: ${c.similarity})</span>
+        <span class="muted"> (score: ${c.similarity}) &bull; Click to inspect page</span>
         <div>${escapeHtml(c.excerpt)}</div>
       </div>`
     )
@@ -224,11 +249,12 @@ async function handleGenerateFlashcards() {
       body: JSON.stringify({ document_id: selectedDocumentId, count: 8 }),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || "Failed to generate flashcards");
+    if (!res.ok) throw new Error(data.detail || "Failed");
+    lastArtifacts.flashcards = data.artifact_id;
 
     const cards = data.cards || [];
     if (!cards.length) {
-      container.innerHTML = `<div class="empty-state">No flashcards could be extracted from this document.</div>`;
+      container.innerHTML = `<div class="empty-state">No flashcards extracted.</div>`;
       return;
     }
 
@@ -274,11 +300,11 @@ async function handleGenerateQuiz() {
       body: JSON.stringify({ document_id: selectedDocumentId, count: 5 }),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || "Failed to generate quiz");
+    if (!res.ok) throw new Error(data.detail || "Failed");
+    lastArtifacts.quiz = data.artifact_id;
 
     const questions = data.questions || [];
     quizState = { total: questions.length, answered: 0, correct: 0 };
-
     if (!questions.length) {
       container.innerHTML = `<div class="empty-state">Not enough text to build quiz questions.</div>`;
       return;
@@ -307,11 +333,8 @@ async function handleGenerateQuiz() {
 
           const allBtns = optsWrap.querySelectorAll(".quiz-opt");
           allBtns[q.answer_index]?.classList.add("correct");
-          if (optIdx === q.answer_index) {
-            quizState.correct += 1;
-          } else {
-            btn.classList.add("wrong");
-          }
+          if (optIdx === q.answer_index) quizState.correct += 1;
+          else btn.classList.add("wrong");
 
           expEl.textContent = q.explanation || `Source: Page ${q.page}`;
           expEl.classList.remove("hidden");
@@ -321,7 +344,6 @@ async function handleGenerateQuiz() {
         });
         optsWrap.appendChild(btn);
       });
-
       container.appendChild(card);
     });
   } catch (err) {
@@ -347,7 +369,8 @@ async function handleGenerateMindmap() {
       body: JSON.stringify({ document_id: selectedDocumentId }),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || "Failed to generate mind-map");
+    if (!res.ok) throw new Error(data.detail || "Failed");
+    lastArtifacts.mindmap = data.artifact_id;
 
     lastMermaidCode = data.mermaid || "";
     codeBox.textContent = lastMermaidCode;
@@ -361,8 +384,199 @@ async function handleGenerateMindmap() {
 }
 
 function copyMindmapCode() {
-  if (!lastMermaidCode) return;
-  navigator.clipboard.writeText(lastMermaidCode);
+  if (lastMermaidCode) navigator.clipboard.writeText(lastMermaidCode);
+}
+
+function downloadMindmapSvg() {
+  const svg = document.querySelector("#mindmapStage svg");
+  if (!svg) return alert("Generate a mind-map first.");
+  const blob = new Blob([svg.outerHTML], { type: "image/svg+xml" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "documind-mindmap.svg";
+  a.click();
+}
+
+function exportLastArtifact(type, fmt) {
+  const id = lastArtifacts[type];
+  if (!id) return alert(`Generate ${type} first before exporting.`);
+  window.location.href = `/api/study/artifacts/${id}/export?fmt=${fmt}`;
+}
+
+// --- Semantic Search ---
+async function handleSemanticSearch(e) {
+  e.preventDefault();
+  const q = document.getElementById("semanticQueryInput").value.trim();
+  const fileType = document.getElementById("searchFileType").value || null;
+  const wrap = document.getElementById("semanticResults");
+  wrap.innerHTML = `<div class="empty-state">Searching pgvector...</div>`;
+
+  const res = await fetch("/api/search", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ query: q, file_type: fileType, top_k: 10 }),
+  });
+  const data = await res.json();
+  const results = data.results || [];
+  if (!results.length) {
+    wrap.innerHTML = `<div class="empty-state">No semantic matches found.</div>`;
+    return;
+  }
+  wrap.innerHTML = results
+    .map(
+      (r) => `
+      <div class="quiz-card" style="cursor:pointer" onclick="openReader(${r.document_id}, ${r.page_number})">
+        <div style="display:flex;justify-content:space-between;margin-bottom:6px">
+          <strong>${escapeHtml(r.filename)} &bull; Page ${r.page_number}</strong>
+          <span class="count-chip">Similarity ${r.similarity}</span>
+        </div>
+        <div class="muted">${escapeHtml(r.excerpt)}</div>
+      </div>`
+    )
+    .join("");
+}
+
+// --- Analytics ---
+async function loadAnalytics() {
+  const res = await fetch("/api/analytics");
+  const d = await res.json();
+  const mb = (d.storage_bytes / (1024 * 1024)).toFixed(2);
+
+  document.getElementById("analyticsMetrics").innerHTML = `
+    <div class="stat-card"><div><div class="stat-value">${d.documents_count}</div><div class="stat-label">Documents</div></div></div>
+    <div class="stat-card"><div><div class="stat-value">${d.indexed_chunks}</div><div class="stat-label">Vector Chunks</div></div></div>
+    <div class="stat-card"><div><div class="stat-value">${d.total_queries}</div><div class="stat-label">RAG Queries (${d.avg_latency_ms} ms)</div></div></div>
+    <div class="stat-card"><div><div class="stat-value">${mb} MB</div><div class="stat-label">Storage Used</div></div></div>
+  `;
+
+  const ctx = document.getElementById("artifactsChart");
+  if (ctx && window.Chart) {
+    if (artifactsChartInstance) artifactsChartInstance.destroy();
+    artifactsChartInstance = new Chart(ctx, {
+      type: "bar",
+      data: {
+        labels: ["Flashcards", "Quizzes", "Mind-Maps"],
+        datasets: [{
+          label: "Generated Artifacts",
+          data: [d.artifacts.flashcards, d.artifacts.quiz, d.artifacts.mindmap],
+          backgroundColor: ["#0f62fe", "#38bdf8", "#2563eb"],
+          borderRadius: 8,
+        }],
+      },
+      options: { plugins: { legend: { display: false } } },
+    });
+  }
+
+  const list = document.getElementById("recentQueriesList");
+  list.innerHTML = (d.recent_queries || []).length
+    ? d.recent_queries.map((q) => `<div class="recent-item"><strong>${escapeHtml(q.question)}</strong><div class="muted">${q.citations_count} citations &bull; ${q.latency_ms} ms</div></div>`).join("")
+    : `<div class="muted">No queries recorded yet.</div>`;
+}
+
+// --- Settings ---
+async function loadSettings() {
+  try {
+    const res = await fetch("/api/settings");
+    const { settings } = await res.json();
+    if (!settings) return;
+    document.getElementById("setTopK").value = settings.retrieval_depth;
+    document.getElementById("setChunkSize").value = settings.chunk_size;
+    document.getElementById("setChunkOverlap").value = settings.chunk_overlap;
+    document.getElementById("setSimThreshold").value = settings.similarity_threshold;
+    document.getElementById("setCitationFmt").value = settings.citation_format;
+    document.getElementById("setExportFmt").value = settings.export_format;
+  } catch {
+    // ignore
+  }
+}
+
+async function saveSettings() {
+  const status = document.getElementById("settingsStatus");
+  const res = await fetch("/api/settings", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      retrieval_depth: Number(document.getElementById("setTopK").value),
+      chunk_size: Number(document.getElementById("setChunkSize").value),
+      chunk_overlap: Number(document.getElementById("setChunkOverlap").value),
+      similarity_threshold: Number(document.getElementById("setSimThreshold").value),
+      citation_format: document.getElementById("setCitationFmt").value,
+      export_format: document.getElementById("setExportFmt").value,
+    }),
+  });
+  status.style.color = res.ok ? "#15803d" : "#dc2626";
+  status.textContent = res.ok ? "Settings saved to Neon PostgreSQL." : "Failed to save settings.";
+}
+
+// --- Synchronized Document Reader ---
+async function openReader(documentId, targetPage = 1) {
+  const modal = document.getElementById("readerModal");
+  modal.classList.remove("hidden");
+  document.getElementById("readerContent").textContent = "Loading document pages...";
+
+  const res = await fetch(`/api/documents/${documentId}/pages`);
+  const data = await res.json();
+  document.getElementById("readerTitle").textContent = data.document.filename;
+
+  const thumbs = document.getElementById("readerThumbs");
+  const pages = data.pages || [];
+  thumbs.innerHTML = "";
+
+  const showPage = (pageNum) => {
+    const found = pages.find((p) => p.page_number === pageNum) || pages[0];
+    if (!found) return;
+    document.getElementById("readerPageIndicator").textContent = `Page ${found.page_number} of ${pages.length}`;
+    document.getElementById("readerContent").textContent = found.content;
+    thumbs.querySelectorAll(".thumb-btn").forEach((b) => b.classList.toggle("active", Number(b.dataset.page) === found.page_number));
+  };
+
+  pages.forEach((p) => {
+    const b = document.createElement("button");
+    b.className = "thumb-btn";
+    b.dataset.page = p.page_number;
+    b.textContent = `Page ${p.page_number}`;
+    b.onclick = () => showPage(p.page_number);
+    thumbs.appendChild(b);
+  });
+  showPage(targetPage);
+}
+
+// --- Auth Modal ---
+function openAuthModal() {
+  document.getElementById("authModal").classList.remove("hidden");
+}
+
+function closeModal(id) {
+  document.getElementById(id).classList.add("hidden");
+}
+
+async function handleAuthSubmit(e) {
+  e.preventDefault();
+  const status = document.getElementById("authStatus");
+  const email = document.getElementById("authEmail").value.trim();
+  const password = document.getElementById("authPassword").value;
+  const fullName = document.getElementById("authName").value.trim() || email.split("@")[0];
+
+  const endpoint = authMode === "register" ? "/api/auth/register" : "/api/auth/login";
+  const body = authMode === "register" ? { email, password, full_name: fullName } : { email, password };
+
+  const res = await fetch(endpoint, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    status.style.color = "#dc2626";
+    status.textContent = data.detail || "Authentication failed.";
+    return;
+  }
+  window.location.reload();
+}
+
+async function handleLogout() {
+  await fetch("/api/auth/logout", { method: "POST" });
+  window.location.reload();
 }
 
 function escapeHtml(str) {
