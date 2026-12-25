@@ -4,6 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>DocuMind — Private Offline RAG Knowledge Base & Study Assistant</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/static/style.css" />
   <script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
 </head>
@@ -12,19 +15,32 @@
     <!-- Sidebar: Document Library & Upload -->
     <aside class="sidebar">
       <div class="brand">
-        <div class="brand-logo">DM</div>
+        <div class="brand-logo" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
+            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+            <path d="M8 7h8"/>
+            <path d="M8 11h6"/>
+          </svg>
+        </div>
         <div>
           <h1>DocuMind</h1>
-          <p class="subtitle">Private RAG & Study Assistant</p>
+          <p class="subtitle">Private RAG &amp; Study Assistant</p>
         </div>
       </div>
 
-      <div id="dropzone" class="dropzone">
+      <div id="dropzone" class="dropzone" role="button" tabindex="0">
         <input id="fileInput" type="file" accept=".pdf,.pptx,.docx,.txt,.md" hidden />
-        <div class="dropzone-icon">+</div>
+        <div class="dropzone-icon">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="17 8 12 3 7 8"/>
+            <line x1="12" y1="3" x2="12" y2="15"/>
+          </svg>
+        </div>
         <div class="dropzone-text">
           <strong>Upload Knowledge Source</strong>
-          <span>{{ supported_formats }}</span>
+          <span>Drop files or click &bull; {{ supported_formats }}</span>
         </div>
         <div id="uploadStatus" class="upload-status"></div>
       </div>
@@ -34,10 +50,12 @@
           <span>Indexed Documents</span>
           <span id="docCountBadge" class="badge">{{ documents|length }}</span>
         </div>
+
         <button class="doc-item active" data-doc-id="" onclick="selectDocument(null, this)">
           <div class="doc-title">All Documents</div>
           <div class="doc-meta">Search entire knowledge base</div>
         </button>
+
         <div id="docList" class="doc-list">
           {% for doc in documents %}
           <div class="doc-row" data-id="{{ doc.id }}">
@@ -52,8 +70,11 @@
       </div>
 
       <div class="sidebar-footer">
-        <div class="pill"><span class="dot"></span> Neon pgvector</div>
-        <div id="engineBadge" class="pill muted">Checking engine...</div>
+        <div class="status-row">
+          <span class="dot"></span>
+          <span>Neon PostgreSQL &bull; pgvector</span>
+        </div>
+        <div id="engineBadge" class="engine-pill">Initializing...</div>
       </div>
     </aside>
 
@@ -61,31 +82,48 @@
     <main class="workspace">
       <header class="topbar">
         <nav class="tabs" role="tablist">
-          <button class="tab active" data-tab="ask" onclick="switchTab('ask', this)">Ask &amp; Cite</button>
-          <button class="tab" data-tab="flashcards" onclick="switchTab('flashcards', this)">Flashcards</button>
-          <button class="tab" data-tab="quiz" onclick="switchTab('quiz', this)">Quiz Mode</button>
-          <button class="tab" data-tab="mindmap" onclick="switchTab('mindmap', this)">Mind-Map</button>
+          <button class="tab active" data-tab="ask" onclick="switchTab('ask', this)">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            Ask &amp; Cite
+          </button>
+          <button class="tab" data-tab="flashcards" onclick="switchTab('flashcards', this)">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+            Flashcards
+          </button>
+          <button class="tab" data-tab="quiz" onclick="switchTab('quiz', this)">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+            Quiz Mode
+          </button>
+          <button class="tab" data-tab="mindmap" onclick="switchTab('mindmap', this)">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><circle cx="19" cy="5" r="2"/><circle cx="5" cy="5" r="2"/><circle cx="19" cy="19" r="2"/><circle cx="5" cy="19" r="2"/><line x1="14.2" y1="9.8" x2="17.5" y2="6.5"/><line x1="9.8" y1="9.8" x2="6.5" y2="6.5"/><line x1="14.2" y1="14.2" x2="17.5" y2="17.5"/><line x1="9.8" y1="14.2" x2="6.5" y2="17.5"/></svg>
+            Mind-Map
+          </button>
         </nav>
-        <div class="active-scope" id="activeScope">Scope: All Documents</div>
+
+        <div class="scope-pill" id="activeScope">
+          <span class="scope-dot"></span>
+          <span>Scope: All Documents</span>
+        </div>
       </header>
 
       <!-- Tab 1: Ask & Cite -->
       <section id="tab-ask" class="tab-panel active">
         <div id="chatMessages" class="chat-messages">
           <div class="welcome-card">
-            <h2>Ask your private knowledge base</h2>
-            <p>Upload PDFs, lecture slides, textbooks, or company docs. Every answer is grounded in pgvector semantic search with exact <strong>[Page X]</strong> citations.</p>
+            <div class="welcome-badge">Private Semantic Search</div>
+            <h2>Ask anything across your knowledge base</h2>
+            <p>Upload PDFs, textbooks, lecture slides, or company docs. DocuMind indexes every page into Neon <strong>pgvector</strong> and answers with exact <strong>[Page X]</strong> citations.</p>
           </div>
         </div>
         <form id="askForm" class="ask-bar" onsubmit="handleAsk(event)">
           <input
             id="questionInput"
             type="text"
-            placeholder="Ask a question about your documents..."
+            placeholder="Ask a natural-language question about your documents..."
             autocomplete="off"
             required
           />
-          <button type="submit" id="askBtn" class="primary-btn">Ask</button>
+          <button type="submit" id="askBtn" class="primary-btn">Ask DocuMind</button>
         </form>
       </section>
 
@@ -94,12 +132,17 @@
         <div class="panel-toolbar">
           <div>
             <h2>Auto-Generated Flashcards</h2>
-            <p class="muted">Select a document in the sidebar and click Generate. Click any card to flip.</p>
+            <p class="muted">Select a document in the sidebar and click Generate. Click any card to flip between question and answer.</p>
           </div>
           <button class="primary-btn" onclick="handleGenerateFlashcards()">Generate Flashcards</button>
         </div>
         <div id="flashcardsContainer" class="cards-grid">
-          <div class="empty-state">Select a document and click <strong>Generate Flashcards</strong>.</div>
+          <div class="empty-state">
+            <div class="empty-icon">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="4" width="20" height="16" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+            </div>
+            <p>Select a document from the left sidebar and click <strong>Generate Flashcards</strong>.</p>
+          </div>
         </div>
       </section>
 
@@ -108,13 +151,18 @@
         <div class="panel-toolbar">
           <div>
             <h2>Interactive Study Quiz</h2>
-            <p class="muted">Test your comprehension with page-cited multiple-choice questions.</p>
+            <p class="muted">Test your retention with auto-generated multiple-choice questions and page-cited explanations.</p>
           </div>
           <button class="primary-btn" onclick="handleGenerateQuiz()">Generate Quiz</button>
         </div>
         <div id="quizScoreBanner" class="score-banner hidden"></div>
         <div id="quizContainer" class="quiz-list">
-          <div class="empty-state">Select a document and click <strong>Generate Quiz</strong>.</div>
+          <div class="empty-state">
+            <div class="empty-icon">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+            </div>
+            <p>Select a document from the left sidebar and click <strong>Generate Quiz</strong>.</p>
+          </div>
         </div>
       </section>
 
@@ -123,7 +171,7 @@
         <div class="panel-toolbar">
           <div>
             <h2>Mermaid.js Mind-Map Summary</h2>
-            <p class="muted">Visual concept hierarchy extracted from your document.</p>
+            <p class="muted">Visual concept hierarchy extracted from your indexed document.</p>
           </div>
           <div class="toolbar-actions">
             <button class="secondary-btn" onclick="copyMindmapCode()">Copy Mermaid</button>
@@ -131,7 +179,12 @@
           </div>
         </div>
         <div id="mindmapStage" class="mindmap-stage">
-          <div class="empty-state">Select a document and click <strong>Generate Mind-Map</strong>.</div>
+          <div class="empty-state">
+            <div class="empty-icon">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><circle cx="19" cy="5" r="2"/><circle cx="5" cy="5" r="2"/><circle cx="19" cy="19" r="2"/><circle cx="5" cy="19" r="2"/><line x1="14.2" y1="9.8" x2="17.5" y2="6.5"/><line x1="9.8" y1="9.8" x2="6.5" y2="6.5"/><line x1="14.2" y1="14.2" x2="17.5" y2="17.5"/><line x1="9.8" y1="14.2" x2="6.5" y2="17.5"/></svg>
+            </div>
+            <p>Select a document from the left sidebar and click <strong>Generate Mind-Map</strong>.</p>
+          </div>
         </div>
         <pre id="mindmapCode" class="code-box hidden"></pre>
       </section>

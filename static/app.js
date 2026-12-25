@@ -1,6 +1,15 @@
 mermaid.initialize({
   startOnLoad: false,
-  theme: "dark",
+  theme: "base",
+  themeVariables: {
+    primaryColor: "#0c2340",
+    primaryTextColor: "#f0f7ff",
+    primaryBorderColor: "#38bdf8",
+    lineColor: "#38bdf8",
+    secondaryColor: "#13315c",
+    tertiaryColor: "#0a192f",
+    fontFamily: "Inter, sans-serif",
+  },
   securityLevel: "loose",
 });
 
@@ -95,7 +104,7 @@ function selectDocument(docId, btnEl) {
   if (btnEl) btnEl.classList.add("active");
 
   selectedDocumentName = docId ? btnEl.querySelector(".doc-title").textContent : "All Documents";
-  document.getElementById("activeScope").textContent = `Scope: ${selectedDocumentName}`;
+  document.getElementById("activeScope").innerHTML = `<span class="scope-dot"></span><span>Scope: ${escapeHtml(selectedDocumentName)}</span>`;
 }
 
 async function deleteDocument(docId) {
@@ -104,7 +113,7 @@ async function deleteDocument(docId) {
   if (res.ok) {
     if (selectedDocumentId === docId) {
       selectedDocumentId = null;
-      document.getElementById("activeScope").textContent = "Scope: All Documents";
+      document.getElementById("activeScope").innerHTML = `<span class="scope-dot"></span><span>Scope: All Documents</span>`;
     }
     await refreshDocuments();
   }
