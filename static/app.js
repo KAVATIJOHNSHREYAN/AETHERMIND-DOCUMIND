@@ -20,6 +20,29 @@ let lastArtifacts = { flashcards: null, quiz: null, mindmap: null };
 let quizState = { total: 0, answered: 0, correct: 0 };
 let authMode = "login";
 let artifactsChartInstance = null;
+let currentReaderDocId = null;
+let currentReaderPage = 1;
+
+function showToast(msg, type = "info") {
+  const wrap = document.getElementById("toastContainer");
+  if (!wrap) return;
+  const el = document.createElement("div");
+  el.className = `toast ${type}`;
+  el.textContent = msg;
+  wrap.appendChild(el);
+  setTimeout(() => el.remove(), 3400);
+}
+
+document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+    e.preventDefault();
+    document.getElementById("questionInput")?.focus();
+  }
+  if (e.key === "Escape") {
+    closeModal("readerModal");
+    closeModal("authModal");
+  }
+});
 
 document.addEventListener("DOMContentLoaded", () => {
   initDropzone();
@@ -172,6 +195,7 @@ function switchTab(tabName, btnEl) {
   document.getElementById(`tab-${tabName}`).classList.add("active");
   if (tabName === "analytics") loadAnalytics();
   if (tabName === "settings") loadSettings();
+  if (tabName === "history") loadHistory();
 }
 
 function switchTabByName(tabName) {
@@ -389,12 +413,84 @@ function copyMindmapCode() {
 
 function downloadMindmapSvg() {
   const svg = document.querySelector("#mindmapStage svg");
-  if (!svg) return alert("Generate a mind-map first.");
+  if (!svg) return showToast("Generate a mind-map first.", "error");
   const blob = new Blob([svg.outerHTML], { type: "image/svg+xml" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = "documind-mindmap.svg";
   a.click();
+  showToast("Mind-map SVG downloaded.", "success");
+}
+
+function downloadMindmapPng() {
+  const svg = document.querySelector("#mindmapStage svg");
+  if (!svg) return showToast("Generate a mind-map first.", "error");
+  const svgData = new XMLSerializer().serializeToString(svg);
+  const img = new Image();
+  img.onload = () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = img.width * 2 || 1200;
+    canvas.height = img.height * 2 || 800;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const a = document.createElement("a");
+    a.href = canvas.toDataURL("image/png");
+    a.download = "documind-mindmap.png";
+    a.click();
+    showToast("Mind-map PNG downloaded.", "success");
+  };
+  img.src = "data:image/svg+xml;base64," + btoa(unescape(encodeURIComponent(svgData)));
+}
+
+async function loadHistory() {
+  const [hRes, bRes, nRes] = await Promise.all([
+    fetch("/api/history"),
+    fetch("/api/bookmarks"),
+    fetch("/api/notes"),
+  ]);
+  const h = await hRes.json();
+  const b = await bRes.json();
+  const n = await nRes.json();
+
+  const artEl = document.getElementById("historyArtifacts");
+  artEl.innerHTML = (h.artifacts || []).length
+    ? h.artifacts.map((a) => `
+        <div class="recent-item" style="display:flex;justify-content:space-between;align-items:center">
+          <div><strong>${escapeHtml(a.title)}</strong><div class="muted">${escapeHtml(a.artifact_type.toUpperCase())}</div></div>
+          <a class="tiny-link" href="/api/study/artifacts/${a.id}/export?fmt=pdf">PDF</a>
+        </div>`).join("")
+    : `<div class="muted">No saved artifacts yet.</div>`;
+
+  const bmEl = document.getElementById("historyBookmarks");
+  const combined = [
+    ...(b.bookmarks || []).map((x) => `<div class="recent-item" style="cursor:pointer" onclick="openReader(${x.document_id}, ${x.page_number})"><strong>Bookmark: ${escapeHtml(x.label)}</strong><div class="muted">Page ${x.page_number}</div></div>`),
+    ...(n.notes || []).map((x) => `<div class="recent-item" style="cursor:pointer" onclick="openReader(${x.document_id}, ${x.page_number})"><strong>Note (Page ${x.page_number})</strong><div class="muted">${escapeHtml(x.content)}</div></div>`),
+  ];
+  bmEl.innerHTML = combined.length ? combined.join("") : `<div class="muted">No bookmarks or notes yet. Open any document to add them.</div>`;
+}
+
+async function bookmarkCurrentPage() {
+  if (!currentReaderDocId) return;
+  const res = await fetch("/api/bookmarks", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ document_id: currentReaderDocId, page_number: currentReaderPage }),
+  });
+  if (res.ok) showToast(`Bookmarked Page ${currentReaderPage}.`, "success");
+}
+
+async function addNoteCurrentPage() {
+  if (!currentReaderDocId) return;
+  const text = prompt(`Add note for Page ${currentReaderPage}:`);
+  if (!text || !text.trim()) return;
+  const res = await fetch("/api/notes", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ document_id: currentReaderDocId, page_number: currentReaderPage, content: text.trim() }),
+  });
+  if (res.ok) showToast(`Saved note on Page ${currentReaderPage}.`, "success");
 }
 
 function exportLastArtifact(type, fmt) {
@@ -531,6 +627,8 @@ async function openReader(documentId, targetPage = 1) {
   const showPage = (pageNum) => {
     const found = pages.find((p) => p.page_number === pageNum) || pages[0];
     if (!found) return;
+    currentReaderDocId = documentId;
+    currentReaderPage = found.page_number;
     document.getElementById("readerPageIndicator").textContent = `Page ${found.page_number} of ${pages.length}`;
     thumbs.querySelectorAll(".thumb-btn").forEach((b) => b.classList.toggle("active", Number(b.dataset.page) === found.page_number));
 

@@ -71,6 +71,10 @@
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
             Analytics
           </button>
+          <button class="mini-nav-btn" onclick="switchTabByName('history')">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+            History &amp; Bookmarks
+          </button>
           <button class="mini-nav-btn" onclick="switchTabByName('settings')">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
             Settings
@@ -320,6 +324,7 @@
             <p class="muted">Select a document in the sidebar, click Generate, and export to Markdown, CSV, JSON, or DOCX.</p>
           </div>
           <div class="toolbar-actions">
+            <button class="secondary-btn pill-btn" onclick="exportLastArtifact('flashcards', 'pdf')">Export PDF</button>
             <button class="secondary-btn pill-btn" onclick="exportLastArtifact('flashcards', 'markdown')">Export MD</button>
             <button class="secondary-btn pill-btn" onclick="exportLastArtifact('flashcards', 'csv')">Export CSV</button>
             <button class="primary-btn pill-btn" onclick="handleGenerateFlashcards()">Generate Flashcards</button>
@@ -361,6 +366,7 @@
             <p class="muted">Interactive concept hierarchy with SVG download and Mermaid export.</p>
           </div>
           <div class="toolbar-actions">
+            <button class="secondary-btn pill-btn" onclick="downloadMindmapPng()">Download PNG</button>
             <button class="secondary-btn pill-btn" onclick="downloadMindmapSvg()">Download SVG</button>
             <button class="secondary-btn pill-btn" onclick="copyMindmapCode()">Copy Mermaid</button>
             <button class="primary-btn pill-btn" onclick="handleGenerateMindmap()">Generate Mind-Map</button>
@@ -421,7 +427,28 @@
         </div>
       </section>
 
-      <!-- Tab 7: Settings -->
+      <!-- Tab 7: History & Bookmarks -->
+      <section id="tab-history" class="tab-panel">
+        <div class="panel-toolbar">
+          <div>
+            <h2>History, Bookmarks &amp; Saved Artifacts</h2>
+            <p class="muted">Re-open saved flashcards, quizzes, mind-maps, bookmarks, and past queries.</p>
+          </div>
+          <button class="secondary-btn pill-btn" onclick="loadHistory()">Refresh</button>
+        </div>
+        <div class="analytics-grid">
+          <div class="card-box">
+            <h3>Saved Study Artifacts</h3>
+            <div id="historyArtifacts" class="recent-list"></div>
+          </div>
+          <div class="card-box">
+            <h3>Bookmarks &amp; Notes</h3>
+            <div id="historyBookmarks" class="recent-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Tab 8: Settings -->
       <section id="tab-settings" class="tab-panel">
         <div class="panel-toolbar">
           <div>
@@ -478,7 +505,11 @@
           <h3 id="readerTitle">Document Reader</h3>
           <span id="readerPageIndicator" class="muted">Page 1</span>
         </div>
-        <button class="icon-btn" onclick="closeModal('readerModal')">&times;</button>
+        <div class="toolbar-actions">
+          <button class="secondary-btn pill-btn" onclick="bookmarkCurrentPage()">Bookmark Page</button>
+          <button class="secondary-btn pill-btn" onclick="addNoteCurrentPage()">+ Note</button>
+          <button class="icon-btn" onclick="closeModal('readerModal')">&times;</button>
+        </div>
       </div>
       <div class="reader-body">
         <div id="readerThumbs" class="reader-thumbs"></div>
@@ -509,6 +540,7 @@
     </div>
   </div>
 
+  <div id="toastContainer" class="toast-container"></div>
   <script src="/static/app.js"></script>
 </body>
 </html>

@@ -17,7 +17,7 @@ from backend.db.models import Document, Folder, User
 from backend.db.session import get_db, init_database
 from backend.embeddings import embedding_backend_name
 from backend.ingestion import SUPPORTED_EXTENSIONS
-from backend.routers import analytics, auth, documents, rag, settings as settings_router, study
+from backend.routers import analytics, auth, documents, rag, settings as settings_router, study, workspace
 from backend.routers.deps import get_current_user
 
 logging.basicConfig(level=logging.INFO)
@@ -55,6 +55,7 @@ app.include_router(rag.router)
 app.include_router(study.router)
 app.include_router(analytics.router)
 app.include_router(settings_router.router)
+app.include_router(workspace.router)
 
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 app.mount("/static", StaticFiles(directory=str(BASE_DIR / "static")), name="static")
