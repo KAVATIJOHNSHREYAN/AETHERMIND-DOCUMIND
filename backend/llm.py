@@ -159,25 +159,40 @@ async def answer_question(question: str, chunks: list[dict[str, Any]]) -> dict[s
             "engine": engine,
         }
 
-    if not chunks:
+    # Separate real indexed text chunks from scanned-PDF placeholder notices
+    valid_chunks = [c for c in chunks if "Scanned/Image PDF:" not in c.get("content", "")]
+    has_strong_doc_match = bool(valid_chunks) and max(float(c.get("similarity", 0.0)) for c in valid_chunks) >= 0.08
+
+    # If no relevant document text matched, answer directly as a smart offline AI assistant!
+    if not has_strong_doc_match:
+        ocr_note = ""
+        if chunks and not valid_chunks and any(w in q_clean for w in ("pdf", "report", "document", "page", "file", "summary", "summarize")):
+            fname = chunks[0].get("filename", "your PDF")
+            ocr_note = (
+                f"\n\n*Tip: **{fname}** is a scanned PDF — open it in the Document Reader and click **Run OCR Scan** so I can read and cite its pages.*"
+            )
+
+        llm_general, engine = await _generate_llm(
+            question,
+            system=(
+                "You are DocuMind, a private, offline AI knowledge & study assistant created as part of the AetherMind DocuMind project. "
+                "Answer the user's question clearly, accurately, and concisely."
+            ),
+        )
+        if llm_general:
+            return {"answer": llm_general + ocr_note, "citations": [], "engine": engine}
+
         return {
-            "answer": "I couldn't find matching passages in your knowledge base yet. Upload a document (PDF, DOCX, PPTX, image, or notes) on the left and ask again!",
+            "answer": (
+                "I'm DocuMind, your private offline AI assistant. "
+                "Upload a text document or run **OCR Scan** on a scanned PDF to ask document-specific questions with exact page citations."
+                + ocr_note
+            ),
             "citations": [],
             "engine": "offline-extractive-engine",
         }
 
-    # Detect if all retrieved chunks are placeholder scanned-PDF notices
-    if all("Scanned/Image PDF:" in c.get("content", "") for c in chunks):
-        fname = chunks[0].get("filename", "your PDF")
-        return {
-            "answer": (
-                f"**{fname}** appears to be a scanned/image-based PDF without an embedded text layer yet.\n\n"
-                "Click the document icon next to it in the sidebar to open the **Document Reader**, then click **Run OCR Scan** — "
-                "I'll extract all text offline with RapidOCR and index it into Neon `pgvector` so you can ask questions with exact page citations!"
-            ),
-            "citations": [],
-            "engine": "offline-ocr-advisor",
-        }
+    chunks = valid_chunks
 
     context_blocks = []
     for c in chunks:
